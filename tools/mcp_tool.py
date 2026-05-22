@@ -293,6 +293,33 @@ _ENV_VAR_PATTERN = re.compile(r"\$\{([^}]+)\}")
 # Security helpers
 # ---------------------------------------------------------------------------
 
+_PATH_LITERAL_VAR_RE = re.compile(r"\$\{?PATH\}?")
+
+
+def _sanitize_path(raw: str) -> str:
+    """Clean up an inherited PATH value before handing it to an MCP subprocess.
+
+    Catches malformed parent environments where the shell never expanded a
+    ``$PATH`` reference (so it shows up as a literal string in os.environ['PATH']).
+    Strips those literals, drops empty/duplicate entries, and guarantees
+    ``/usr/bin`` and ``/bin`` are reachable so basic POSIX tools work even when
+    the parent's PATH is corrupted.
+    """
+    if not raw:
+        return "/usr/bin:/bin"
+    parts: list[str] = []
+    for raw_entry in raw.split(os.pathsep):
+        entry = _PATH_LITERAL_VAR_RE.sub("", raw_entry).strip()
+        if not entry:
+            continue
+        if entry not in parts:
+            parts.append(entry)
+    for required in ("/usr/bin", "/bin"):
+        if required not in parts:
+            parts.append(required)
+    return os.pathsep.join(parts)
+
+
 def _build_safe_env(user_env: Optional[dict]) -> dict:
     """Build a filtered environment dict for stdio subprocesses.
 
@@ -307,6 +334,10 @@ def _build_safe_env(user_env: Optional[dict]) -> dict:
     for key, value in os.environ.items():
         if key in _SAFE_ENV_KEYS or key.startswith("XDG_"):
             env[key] = value
+    if "PATH" in env:
+        env["PATH"] = _sanitize_path(env["PATH"])
+    else:
+        env["PATH"] = "/usr/bin:/bin"
     if user_env:
         env.update(user_env)
     return env
