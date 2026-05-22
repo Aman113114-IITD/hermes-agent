@@ -184,6 +184,35 @@ CONCLUDE_SCHEMA = {
 ALL_TOOL_SCHEMAS = [PROFILE_SCHEMA, SEARCH_SCHEMA, REASONING_SCHEMA, CONTEXT_SCHEMA, CONCLUDE_SCHEMA]
 
 
+def _flatten_message_content(content):
+    """Flatten OpenAI multimodal list content to a plain string.
+
+    Vision/audio turns arrive here as a list of typed parts
+    ``[{"type": "text", "text": ...}, {"type": "image_url", ...}]``;
+    ``sanitize_context`` only accepts strings, so we collapse the list
+    by concatenating text parts and leaving a ``[image]`` / ``[<type>]``
+    marker for non-text parts so Honcho's representation still records
+    that a visual or audio asset was part of the turn.
+    """
+    if not isinstance(content, list):
+        return content
+    parts = []
+    for item in content:
+        if isinstance(item, dict):
+            kind = item.get("type")
+            if kind == "text":
+                parts.append(item.get("text") or "")
+            elif kind in ("image_url", "input_image"):
+                parts.append("[image]")
+            elif kind in ("input_audio", "audio_url"):
+                parts.append("[audio]")
+            elif kind:
+                parts.append(f"[{kind}]")
+        elif isinstance(item, str):
+            parts.append(item)
+    return "\n".join(p for p in parts if p)
+
+
 # ---------------------------------------------------------------------------
 # MemoryProvider implementation
 # ---------------------------------------------------------------------------
@@ -1129,8 +1158,10 @@ class HonchoMemoryProvider(MemoryProvider):
             return
 
         msg_limit = self._config.message_max_chars if self._config else 25000
-        clean_user_content = sanitize_context(user_content or "").strip()
-        clean_assistant_content = sanitize_context(assistant_content or "").strip()
+        user_text = _flatten_message_content(user_content) or ""
+        assistant_text = _flatten_message_content(assistant_content) or ""
+        clean_user_content = sanitize_context(user_text).strip()
+        clean_assistant_content = sanitize_context(assistant_text).strip()
 
         def _sync():
             try:
