@@ -3460,16 +3460,21 @@ class GatewayRunner:
             f"{cmd} gateway restart"
         )
         setsid_bin = shutil.which("setsid")
+        # Resolve bash to an absolute path before shutdown cleanup mutates the
+        # process environment. Containers that strip PATH but still ship
+        # /bin/bash hit ENOENT on a bare "bash" arg; the resolved path keeps
+        # the detached restart working there.
+        bash_bin = shutil.which("bash") or "/bin/bash"
         if setsid_bin:
             subprocess.Popen(
-                [setsid_bin, "bash", "-lc", shell_cmd],
+                [setsid_bin, bash_bin, "-lc", shell_cmd],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
         else:
             subprocess.Popen(
-                ["bash", "-lc", shell_cmd],
+                [bash_bin, "-lc", shell_cmd],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
