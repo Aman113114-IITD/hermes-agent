@@ -1005,6 +1005,31 @@ def _validate_sqlite_header(path: Path) -> None:
     )
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """``sqlite3.Connection`` whose context-manager exit also closes the fd.
+
+    The stock ``sqlite3.Connection.__exit__`` only commits or rolls back the
+    transaction — it leaves the underlying file descriptors (``kanban.db`` +
+    ``kanban.db-wal``) open until garbage collection reclaims the object. In
+    long-lived processes that call ``with kb.connect(...) as conn:`` on every
+    dispatcher / notifier tick that GC never happens fast enough, so fd count
+    grows monotonically until the process hits ``EMFILE``. Closing on
+    ``__exit__`` makes the call-site contract match operator expectations and
+    plugs the steady-state fd leak described in issue #29610.
+
+    Explicit ``conn.close()`` paths are unaffected (close is idempotent).
+    """
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            try:
+                self.close()
+            except Exception:
+                pass
+
+
 def connect(
     db_path: Optional[Path] = None,
     *,
@@ -1035,7 +1060,9 @@ def connect(
     path.parent.mkdir(parents=True, exist_ok=True)
     _validate_sqlite_header(path)
     resolved = str(path.resolve())
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=30)
+    conn = sqlite3.connect(
+        str(path), isolation_level=None, timeout=30, factory=_ClosingConnection,
+    )
     try:
         conn.row_factory = sqlite3.Row
         with _INIT_LOCK:
