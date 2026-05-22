@@ -570,8 +570,15 @@ def cronjob(
                         )
                 updates["no_agent"] = target_no_agent
             if repeat is not None:
-                # Normalize: treat 0 or negative as None (infinite)
-                normalized_repeat = None if repeat <= 0 else repeat
+                # Normalize: accept int or numeric string; treat non-numeric
+                # or non-positive values as None (infinite).
+                try:
+                    normalized_repeat: Optional[int] = int(repeat)
+                except (TypeError, ValueError):
+                    normalized_repeat = None
+                else:
+                    if normalized_repeat <= 0:
+                        normalized_repeat = None
                 repeat_state = dict(job.get("repeat") or {})
                 repeat_state["times"] = normalized_repeat
                 updates["repeat"] = repeat_state

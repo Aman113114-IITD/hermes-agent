@@ -579,9 +579,18 @@ def create_job(
     """
     parsed_schedule = parse_schedule(schedule)
 
-    # Normalize repeat: treat 0 or negative values as None (infinite)
-    if repeat is not None and repeat <= 0:
-        repeat = None
+    # Normalize repeat: accept int or numeric string; treat non-numeric or
+    # non-positive values as None (infinite). LLM tool calls sometimes pass
+    # "once" (string) — for a one-shot schedule the next block then sets
+    # repeat=1 via the schedule-kind branch below.
+    if repeat is not None:
+        try:
+            repeat = int(repeat)
+        except (TypeError, ValueError):
+            repeat = None
+        else:
+            if repeat <= 0:
+                repeat = None
 
     # Auto-set repeat=1 for one-shot schedules if not specified
     if parsed_schedule["kind"] == "once" and repeat is None:
