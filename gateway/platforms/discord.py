@@ -4989,6 +4989,28 @@ def _component_check_auth(
     return False
 
 
+def _resolve_approval_view_timeout(default: int = 300) -> int:
+    """Resolve the Discord approval-button view timeout from config.
+
+    Reads ``approvals.gateway_timeout`` so the Discord ExecApprovalView /
+    SlashConfirmView lifetime matches the agent-side approval wait window
+    (see tools/approval.py). Falls back to ``default`` (5 min) when the
+    config block is missing, the value is non-numeric, or load_config fails.
+    """
+    try:
+        from hermes_cli.config import load_config
+        config = load_config()
+        approvals = config.get("approvals", {}) or {}
+        value = approvals.get("gateway_timeout", default)
+    except Exception:
+        return default
+    try:
+        coerced = int(value)
+    except (TypeError, ValueError):
+        return default
+    return coerced if coerced > 0 else default
+
+
 def _define_discord_view_classes() -> None:
     """Register Discord UI view classes as module globals.
 
@@ -5017,7 +5039,9 @@ def _define_discord_view_classes() -> None:
             allowed_user_ids: set,
             allowed_role_ids: Optional[set] = None,
         ):
-            super().__init__(timeout=300)  # 5-minute timeout
+            # Match the agent-side approval wait window so button lifetime
+            # tracks 'approvals.gateway_timeout' in config.yaml (default 5 min).
+            super().__init__(timeout=_resolve_approval_view_timeout())
             self.session_key = session_key
             self.allowed_user_ids = allowed_user_ids
             self.allowed_role_ids = allowed_role_ids or set()
@@ -5126,7 +5150,9 @@ def _define_discord_view_classes() -> None:
             allowed_user_ids: set,
             allowed_role_ids: Optional[set] = None,
         ):
-            super().__init__(timeout=300)
+            # Track 'approvals.gateway_timeout' so the buttons stay alive as
+            # long as the gateway-side slash-confirm primitive will wait.
+            super().__init__(timeout=_resolve_approval_view_timeout())
             self.session_key = session_key
             self.confirm_id = confirm_id
             self.allowed_user_ids = allowed_user_ids
