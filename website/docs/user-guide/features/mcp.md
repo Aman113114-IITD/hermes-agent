@@ -127,6 +127,31 @@ mcp_servers:
       Authorization: "Bearer ***"
 ```
 
+### Servers that require extra headers
+
+`headers:` is a free-form mapping — anything you put under it is sent verbatim
+on every MCP request. Some vendors require **additional** request headers
+beyond `Authorization`, and connecting with only the bearer token returns an
+HTTP error.
+
+Known examples at the time of writing:
+
+- **Plane Cloud** (`mcp.plane.so`) — requires `X-Workspace-slug` alongside
+  `Authorization: Bearer …`. Without it the endpoint returns HTTP 400. See
+  Plane's own [MCP server reference](https://developers.plane.so/dev-tools/mcp-server).
+
+```yaml
+mcp_servers:
+  plane:
+    url: "https://mcp.plane.so/http/api-key/mcp"
+    headers:
+      Authorization: "Bearer <plane-api-token>"
+      X-Workspace-slug: "<workspace-slug>"
+```
+
+If `hermes mcp test <name>` returns HTTP 4xx for a hosted MCP server, check
+the vendor's docs for any required headers that aren't `Authorization`.
+
 ## Built-in presets
 
 For well-known MCP servers, `hermes mcp add` accepts a `--preset` flag that fills in the transport details so you don't have to look up the command and args. The preset only supplies defaults — anything else (env vars, headers, filtering) you pass on the same command line still wins.
